@@ -1,0 +1,56 @@
+# Corre en cada pull request y en cada cambio a main.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Permisos mínimos: el flujo solo necesita leer el código.
+permissions:
+  contents: read
+
+jobs:
+  sqlite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Las acciones se fijan por commit, no por etiqueta: una etiqueta se puede mover a otro código.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { global-json-file: global.json }
+      - run: dotnet restore --locked-mode
+      - run: dotnet test --solution Pedidos.slnx --no-restore
+
+  sqlserver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { global-json-file: global.json }
+      - name: Levantar SQL Server con una contraseña de un solo uso
+        run: |
+          clave="Aa1-$(openssl rand -hex 16)"
+          echo "::add-mask::$clave"
+          echo "PRUEBAS_SQLSERVER=Server=localhost;User Id=sa;Password=$clave;TrustServerCertificate=True" >> "$GITHUB_ENV"
+          docker run -d --name sql -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$clave" \
+            mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04
+          for i in $(seq 60); do
+            docker exec -e SQLCMDPASSWORD="$clave" sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -Q 'SELECT 1' -b >/dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          docker logs sql; exit 1
+      - run: dotnet restore --locked-mode
+      - name: Las mismas pruebas, contra SQL Server real
+        run: dotnet test --solution Pedidos.slnx --no-restore
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker build -f src/Pedidos.Api/Dockerfile -t api-pedidos .

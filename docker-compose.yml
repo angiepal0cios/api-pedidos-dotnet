@@ -1,0 +1,31 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: src/Pedidos.Api/Dockerfile
+    environment:
+      ApiKey: ${API_KEY:?Define API_KEY en el archivo .env}
+      Db__Proveedor: SqlServer
+      # TrustServerCertificate es solo para este entorno local, donde el certificado es autofirmado.
+      ConnectionStrings__Pedidos: Server=sqlserver;Database=Pedidos;User Id=sa;Password=${SA_PASSWORD:?Define SA_PASSWORD en el archivo .env};TrustServerCertificate=True
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2025-CU11-GDR1-ubuntu-24.04
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD:?Define SA_PASSWORD en el archivo .env}
+    volumes:
+      - datos:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  datos:
